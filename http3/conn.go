@@ -428,27 +428,15 @@ func (c *rawConn) Context() context.Context { return c.conn.Context() }
 // handleQPACKEncoderStream reads and processes QPACK encoder instructions from the peer.
 // This populates the dynamic table so we can decode headers that reference it.
 func (c *rawConn) handleQPACKEncoderStream(str *quic.ReceiveStream) {
-	buf := make([]byte, 4096)
-	for {
-		n, err := str.Read(buf)
-		if err != nil {
-			if err == io.EOF {
-				return
-			}
-			if c.logger != nil {
-				c.logger.Debug("reading QPACK encoder stream failed", "error", err)
-			}
-			return
+	readErr, err := readQPACKEncoderStream(str, c.qpackEncoderInstructionHandler)
+	switch {
+	case err != nil:
+		if c.logger != nil {
+			c.logger.Debug("processing QPACK encoder instructions failed", "error", err)
 		}
-		if n > 0 {
-			if err := c.qpackEncoderInstructionHandler(buf[:n]); err != nil {
-				if c.logger != nil {
-					c.logger.Debug("processing QPACK encoder instructions failed", "error", err)
-				}
-				c.CloseWithError(quic.ApplicationErrorCode(ErrCodeQPACKDecompressionFailed), "")
-				return
-			}
-		}
+		c.CloseWithError(quic.ApplicationErrorCode(ErrCodeQPACKEncoderStreamError), "")
+	case readErr != nil && c.logger != nil:
+		c.logger.Debug("reading QPACK encoder stream failed", "error", readErr)
 	}
 }
 
